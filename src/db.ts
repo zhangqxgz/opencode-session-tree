@@ -52,13 +52,18 @@ export function defaultDbPath(): string {
   return `${xdg}/opencode/opencode.db`
 }
 
-// session = V1 schema, session_v2 = V2 schema; union them and group by directory.
-// Latest session id comes from the row with MAX(time_updated) per group.
-const SQL = `
+// session = V1 schema, session_v2 = V2 schema; union whichever exist and group
+// by directory. Newer OpenCode versions (v2.4+) dropped the V1 `session` table,
+// so the table list is discovered at runtime instead of hardcoded.
+const SESSION_TABLES = ["session", "session_v2"] as const
+
+function buildSql(tables: readonly string[]): string {
+  const union = tables
+    .map((t) => `SELECT directory, id, time_updated, time_archived FROM ${t}`)
+    .join("\n  UNION ALL\n  ")
+  return `
 WITH all_sessions AS (
-  SELECT directory, id, time_updated, time_archived FROM session
-  UNION ALL
-  SELECT directory, id, time_updated, time_archived FROM session_v2
+  ${union}
 ),
 active AS (
   SELECT * FROM all_sessions
@@ -79,11 +84,21 @@ JOIN latest l ON l.directory = a.directory
 GROUP BY a.directory
 ORDER BY lastActive DESC
 `
+}
 
 export async function loadDirStats(dbPath: string = defaultDbPath()): Promise<DirStat[]> {
   const db = await openDb(dbPath)
   try {
-    const rows = db.queryAll(SQL) as Record<string, unknown>[]
+    const existing = new Set(
+      (db.queryAll("SELECT name FROM sqlite_master WHERE type = 'table'") as Record<string, unknown>[]).map((r) =>
+        String(r.name),
+      ),
+    )
+    const tables = SESSION_TABLES.filter((t) => existing.has(t))
+    if (tables.length === 0) {
+      throw new Error("OpenCode 数据库中找不到 session / session_v2 表（可能是不兼容的版本）")
+    }
+    const rows = db.queryAll(buildSql(tables)) as Record<string, unknown>[]
     return rows.map((r) => ({
       directory: String(r.directory),
       sessions: Number(r.sessions),

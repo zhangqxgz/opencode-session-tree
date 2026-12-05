@@ -32,7 +32,7 @@ mnt/c  [72 会话]
 
 ## 安装
 
-需要 OpenCode **V2**（v2.0.19 实测通过）。
+需要 OpenCode **V2**（v2.0.19 / v2.4.5 实测通过）。
 
 ### 方式一：本地目录（推荐，即刻生效）
 
@@ -89,7 +89,9 @@ opencode plugin add github:zhangqxgz/opencode-session-tree
 
 1. **数据**：直读 OpenCode 本地 SQLite（`~/.local/share/opencode/opencode.db`，只读），
    UNION `session` + `session_v2` 两张表（V1/V2 schema 并存），统计未归档会话；
-   每个目录取其最新会话 ID 作为跳转目标
+   每个目录取其最新会话 ID 作为跳转目标。
+   **v2.4.5 起 V1 `session` 表已被 OpenCode 移除**，插件改为运行时探测
+   `sqlite_master`、只 UNION 实际存在的表，新老版本通吃
 2. **展示**：`dialog.select` 树形缩进渲染，零 JSX 依赖
 3. **跳转**：`ui.router.navigate({type:"session", sessionID})`，TUI 原生支持跨 location 打开会话
 
@@ -99,8 +101,11 @@ opencode plugin add github:zhangqxgz/opencode-session-tree
 
 **注意**：依赖 OpenCode 内部表结构，大版本升级可能需要适配（issue 区汇报即可）。
 
-## 已知坑（v2.0.19 实测）
+## 已知坑（v2.0.19 / v2.4.5 实测）
 
+- **v2.4.5 移除了 V1 `session` 表**（只留 `session_v2`）：写死 `FROM session` 会报
+  `no such table: session`。v0.1.2 起 db.ts 运行时探测表结构动态构建 UNION，
+  两表都不存在时给出明确错误提示
 - 插件包根目录**必须**有 `index.ts` 和 `tui.ts` 桩文件（server discover 固定按包根找入口）
 - `src/index.ts`（server 端）**不能** import `@opencode/plugin`，否则整个包被 server 静默跳过
 - `keymap.layer()` 必须在 `ui.slot` 的 render 组件里注册——插件 setup 不在 Solid 组件树内，直接调会抛 `Keymap.Provider is missing`
@@ -130,7 +135,7 @@ directories that have conversations, and jump straight to the selected directory
 - Per-node session counts + last-active time, sorted by recency; current directory marked with ●
 - Intermediate nodes are jumpable too (lands on their most recent descendant session)
 
-**Install** (OpenCode V2, tested on v2.0.19):
+**Install** (OpenCode V2, tested on v2.0.19 / v2.4.5):
 
 ```bash
 git clone https://github.com/zhangqxgz/opencode-session-tree ~/.config/opencode/plugins/opencode-session-tree
@@ -140,6 +145,8 @@ Restart the TUI (exit & re-enter). Then press `Ctrl+Alt+T`, or run `/tree`.
 
 **How it works**: reads OpenCode's local SQLite store read-only, unions the `session` and
 `session_v2` tables, renders the tree via `dialog.select`, and jumps via the session router.
+**Since v2.4.5 OpenCode dropped the V1 `session` table**, so the plugin probes `sqlite_master`
+at runtime and only unions the tables that actually exist — works on both old and new versions.
 Depends on internal table shapes — may need adaptation across major OpenCode releases.
 
 [MIT](LICENSE)
